@@ -25,12 +25,15 @@ class CheParser(Parser):
         else:
             p.instrucciones.append(p.instruccion)
             return p.instrucciones
-    @_('BEGIN instrucciones END')
+    @_('BEGIN instrucciones END ')
     def bloque(self,p):
         return p.instrucciones
-    @_('declaracion PUNTO_Y_COMA', 'invocacion PUNTO_Y_COMA', 'asignacion PUNTO_Y_COMA', 'seleccion', 'iteracion PUNTO_Y_COMA', 'imprimir PUNTO_Y_COMA')
+    @_('declaracion PUNTO_Y_COMA', 'invocacion PUNTO_Y_COMA', 'asignacion PUNTO_Y_COMA', 'seleccion', 'iteracion PUNTO_Y_COMA', 'imprimir PUNTO_Y_COMA','retorno PUNTO_Y_COMA')
     def instruccion (self,p):
         return p[0]
+    @_('RETURN expresion')
+    def retorno(self, p):
+        return ast.Retorno(p.expresion, lineno=p.lineno)
     @_('IMPRIMIR PARENTESIS_IZQ expresion PARENTESIS_DER')
     def imprimir(self,p):
         return ast.Imprimir(p.expresion, lineno = p.lineno)
@@ -57,9 +60,22 @@ class CheParser(Parser):
         else:
             p.listavariables.append(p.ID)
             return p.listavariables
-    @_('INVOCO ID CON_PARAMETROS PARENTESIS_IZQ expresion PARENTESIS_DER')
+    @_('INVOCO ID CON_PARAMETROS PARENTESIS_IZQ listargumentos PARENTESIS_DER')
     def invocacion(self,p):
-        return ast.Invocacion(p.ID,p.expresion, lineno = p.lineno) #ESTE LINENO es para contar las lineas.
+        return ast.Invocacion(p.ID, p.listargumentos, lineno=p.lineno)
+
+    @_('')
+    def listargumentos(self, p):
+        return []
+
+    @_('expresion')
+    def listargumentos(self, p):
+        return [p.expresion]
+
+    @_('listargumentos Y expresion')
+    def listargumentos(self, p):
+        p.listargumentos.append(p.expresion)
+        return p.listargumentos
 
     @_('ID ASIGNACION expresion')
     def asignacion(self,p):

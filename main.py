@@ -24,7 +24,10 @@ if __name__ == "__main__":
         declaro entero la variable g punto y coma
         g le asigno 10 punto y coma
         imprimo abro parentesis g cierro parentesis punto y coma
+        devolveme 10 punto y coma
         termina punto y coma
+      a le asigno invoco jajaja con parametros abro parentesis 40 cierro parentesis punto y coma
+      lo pongo en la epson abro parentesis a cierro parentesis punto y coma
     termina'''
 
     def mostrar_ast(nodo, indent=0):
@@ -109,5 +112,5 @@ if __name__ == "__main__":
     print("=" * 50)
     print(module)
     # compilacion a ejecutable
-    ruta = CheCompiladorLLVM.compilar(module, "salida/peru.exe")
+    ruta = CheCompiladorLLVM.compilar(module, "salida/pru.exe")
     print("Ejecutable generado:", ruta.resolve())

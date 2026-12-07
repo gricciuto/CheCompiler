@@ -41,22 +41,39 @@ class Asignacion(Nodo):
         self.id = id
         self.valor = valor
         self.lineno = lineno
-
     def imprimir(self):
         print("ASIGNACION A: ", self.id, " EL VALOR: ", self.valor)
-class Invocacion(Nodo):
-    def __init__(self,nombre,argumento, lineno=None):
-        self.nombre = nombre
-        self.argumento = argumento
+class Retorno(Nodo):
+    def __init__(self, valor, lineno=None):
+        self.valor = valor
         self.lineno = lineno
     def imprimir(self):
-        print("INVOCO: ",self.nombre, "CON ARGUMENTOS: ", self.argumento)
+        print("RETORNO: ", self.valor)
+class Invocacion(Nodo):
+    def __init__(self,nombre,argumentos, lineno=None):
+        self.nombre = nombre
+        if isinstance(argumentos, list):
+            self.argumentos = argumentos
+        elif argumentos is None:
+            self.argumentos = []
+        else:
+            self.argumentos = [argumentos]
+        self.lineno = lineno
+    @property
+    def argumento(self):
+        # compatibilidad: código viejo esperaba una sola expresión
+        return self.argumentos[0] if self.argumentos else None
+    def imprimir(self):
+        print("INVOCO: ",self.nombre, "CON ARGUMENTOS: ", self.argumentos)
 class Declaracion (Nodo):
+    tipoDeclaracion = "Variable"
     def __init__(self,tipo, lista_variables,lineno = None):
         self.tipo = tipo
+
         self.lista_variables = lista_variables
         self.lineno = lineno
 class DeclaracionFuncion(Nodo):
+    tipoDeclaracion = "Funcion"
     def __init__(self, tipo, nombre, parametros, cuerpo, lineno=None):
         self.tipo = tipo
         self.nombre = nombre

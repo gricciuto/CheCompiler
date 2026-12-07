@@ -9,13 +9,39 @@ class CheckProgramVisitor(NodeVisitor):
     def __init__(self):
         # Tabla de símbolos: { nombre_variable: nodo_Declaracion }
         self.symbols = {}
-        # Tabla de funciones: { nombre_funcion: nodo_DeclaracionFuncion }
-        self.funciones = {}
+        self.tipo_retorno_actual = None
+        # Tenemos una tabla de ambitos
+        self.scope = []
+
         self.errores = []
 
         # Tipos permitidos según tu CheLexer
         self.tipos_validos = {"entero", "flotante", "doble", "cadena"}
         self.tipos_numericos = {"entero", "flotante", "doble"}
+
+    def mangle(self, nombre):
+        return "::".join(self.scope + [nombre])
+        #Te hace el mangling sumando el scope
+
+    def declarar(self, nombre, entrada, lineno):
+        clave = self.mangle(nombre)  # solo el scope ACTUAL
+        if clave in self.symbols:
+            previa = self.symbols[clave]
+            msg = f" en la línea {previa.lineno}" if getattr(previa, "lineno", None) else ""
+            self.registrar_error(lineno, f"'{nombre}' ya fue declarado{msg}.")
+            return False
+        self.symbols[clave] = entrada
+        return True
+        #Si se puede declarar la guarda en la tabla y te devuelve true
+
+    def buscar(self, nombre):
+        # de adentro hacia afuera: f::a, después a
+        for i in range(len(self.scope), -1, -1):
+            clave = "::".join(self.scope[:i] + [nombre])
+            if clave in self.symbols:
+                return self.symbols[clave]
+        return None
+        #Le das el identificador y te busca en la tabla de simbolos de adentro pa fuera
 
     def registrar_error(self, lineno, mensaje):
         if lineno is not None:
@@ -33,26 +59,48 @@ class CheckProgramVisitor(NodeVisitor):
             return
 
         for nombre in node.lista_variables:
-            if nombre in self.symbols:
-                decl_previa = self.symbols[nombre]
-                msg_linea = f" en la línea {decl_previa.lineno}" if decl_previa.lineno else ""
-                self.registrar_error(
-                    node.lineno,
-                    f"La variable '{nombre}' ya fue declarada previamente como '{decl_previa.tipo}'{msg_linea}."
-                )
-            else:
-                self.symbols[nombre] = node
+            self.declarar(nombre, node, node.lineno)
 
+    def visit_Retorno(self, node):
+        self.visit(node.valor)
+        if self.tipo_retorno_actual is None:
+            self.registrar_error(node.lineno, "No se puede usar 'devuelvo' fuera de una función.")
+            return
+
+        tipo_val = getattr(node.valor, "tipo", None)
+        if tipo_val is not None and tipo_val != self.tipo_retorno_actual:
+            self.registrar_error(
+                node.lineno,
+                f"Se retorna '{tipo_val}' en una función que declara '{self.tipo_retorno_actual}'."
+            )
+
+    def _retorna_siempre(self, bloque):
+        """True si TODOS los caminos del bloque terminan en un 'devuelvo'."""
+        if not isinstance(bloque, list):
+            bloque = [bloque]
+        for instruccion in bloque:
+            if isinstance(instruccion, Retorno):
+                return True
+            # Un 'si' garantiza retorno solo si tiene 'sino' y ambos lados retornan.
+            if isinstance(instruccion, InstruccionSi) and instruccion.bloquefalso is not None:
+                if self._retorna_siempre(instruccion.bloqueverdadero) and \
+                        self._retorna_siempre(instruccion.bloquefalso):
+                    return True
+            # Un 'mientras' puede ejecutarse cero veces: nunca garantiza retorno.
+        return False
     def visit_Asignacion(self, node):
-        # Primero visitamos el lado derecho para que calcule su node.valor.tipo
         self.visit(node.valor)
         node.tipo = None
-
-        if node.id not in self.symbols:
+        entrada = self.buscar(node.id)
+        if entrada is None:
             self.registrar_error(node.lineno, f"La variable '{node.id}' no fue declarada antes de asignarle un valor.")
             return
 
-        tipo_var = self.symbols[node.id].tipo
+        if entrada.tipoDeclaracion != "Variable":
+            self.registrar_error(node.lineno, "No se puede asignar un valor a una función.")
+            return
+
+        tipo_var = entrada.tipo
         tipo_val = getattr(node.valor, "tipo", None)
 
         # Si tipo_val es None, hubo un error previo en la expresión y ya se reportó
@@ -73,36 +121,36 @@ class CheckProgramVisitor(NodeVisitor):
     # =========================================================
 
     def visit_DeclaracionFuncion(self, node):
-        # 1. No se puede declarar dos veces la misma función
-        if node.nombre in self.funciones:
-            previa = self.funciones[node.nombre]
-            msg_linea = f" en la línea {previa.lineno}" if previa.lineno else ""
-            self.registrar_error(
-                node.lineno,
-                f"La función '{node.nombre}' ya fue declarada{msg_linea}."
-            )
-            return
-
-        # 2. El tipo de retorno tiene que ser un tipo válido
         if node.tipo not in self.tipos_validos:
             self.registrar_error(node.lineno, f"Tipo de retorno desconocido '{node.tipo}'.")
             return
 
-        # 3. Registrar la firma antes de visitar el cuerpo (permite recursión)
-        self.funciones[node.nombre] = node
+        # la función se registra en el scope DONDE SE DECLARA
+        if not self.declarar(node.nombre, node, node.lineno):
+            return
 
-        # 4. El cuerpo se chequea en un scope propio: los parámetros son variables locales.
-        #    La gramática todavía no les asigna tipo, así que se registran como tipo None
-        #    (desconocido) para no disparar errores en cascada dentro del cuerpo.
-        scope_anterior = self.symbols
-        self.symbols = {}
+        # el cuerpo tiene su propio scope
+        anterior = self.tipo_retorno_actual
+        self.tipo_retorno_actual = node.tipo
+        self.scope.append(node.nombre)
         try:
             for tipo_param, nombre_param in node.parametros:
-                self.symbols[nombre_param] = Declaracion(tipo_param, [nombre_param], lineno=node.lineno)
+                self.declarar(
+                    nombre_param,
+                    Declaracion(tipo_param, [nombre_param], lineno=node.lineno),
+                    node.lineno
+                )
             self.visit(node.cuerpo)
+
+            if not self._retorna_siempre(node.cuerpo):
+                self.registrar_error(
+                    node.lineno,
+                    f"La función '{node.nombre}' declara retorno de tipo '{node.tipo}' "
+                    f"pero no retorna un valor en todos sus caminos."
+                )
         finally:
-            # 5. Al salir de la función se descarta el scope local
-            self.symbols = scope_anterior
+            self.scope.pop()
+            self.tipo_retorno_actual = anterior
 
     # =========================================================
     # 2. Expresiones: Valores, Variables, Negativo y BinOp
@@ -119,11 +167,15 @@ class CheckProgramVisitor(NodeVisitor):
                 node.tipo = "cadena"
 
     def visit_Variable(self, node):
-        if node.nombre not in self.symbols:
+        entrada = self.buscar(node.nombre)
+        if entrada is None:
             node.tipo = None
-            self.registrar_error(node.lineno, f"La variable '{node.nombre}' no fue declarada.")
+            self.registrar_error(node.lineno, f"La variable '{node.nombre}' no fue declarade.")
+        elif entrada.tipoDeclaracion != "Variable":
+            node.tipo = None
+            self.registrar_error(node.lineno, f"'{node.nombre}' es una función, no una variable.")
         else:
-            node.tipo = self.symbols[node.nombre].tipo
+            node.tipo = entrada.tipo
 
     def visit_Negativo(self, node):
         self.visit(node.valor)
@@ -228,15 +280,42 @@ class CheckProgramVisitor(NodeVisitor):
             node.tipo = getattr(node.valor, "tipo", None)
 
     def visit_Invocacion(self, node):
-        self.visit(node.argumento)
-
-        # El tipo de la invocación es el tipo de retorno de la función declarada
-        if node.nombre not in self.funciones:
+        entrada = self.buscar(node.nombre)
+        if entrada is None:
             node.tipo = None
             self.registrar_error(node.lineno, f"La función '{node.nombre}' no fue declarada.")
             return
 
-        node.tipo = self.funciones[node.nombre].tipo
+        if entrada.tipoDeclaracion != "Funcion":
+            node.tipo = None
+            self.registrar_error(node.lineno, f"'{node.nombre}' no es una función.")
+            return
+
+        node.tipo = entrada.tipo
+
+        for argumento in node.argumentos:
+            self.visit(argumento)
+
+        parametros = entrada.parametros
+        if len(node.argumentos) != len(parametros):
+            self.registrar_error(
+                node.lineno,
+                f"La función '{node.nombre}' espera {len(parametros)} argumento(s) y recibió {len(node.argumentos)}."
+            )
+            return
+
+        for (tipo_param, _), argumento in zip(parametros, node.argumentos):
+            tipo_arg = getattr(argumento, "tipo", None)
+            if tipo_arg is None:
+                continue
+            if tipo_arg == tipo_param:
+                continue
+            if tipo_param in ("flotante", "doble") and tipo_arg in ("entero", "flotante", "doble"):
+                continue
+            self.registrar_error(
+                argumento.lineno,
+                f"El argumento de tipo '{tipo_arg}' no coincide con el parámetro de tipo '{tipo_param}' de '{node.nombre}'."
+            )
 
 
 # =========================================================

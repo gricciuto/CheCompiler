@@ -4,7 +4,7 @@ class CheLexer(Lexer):
     # nombres de los tokens. 
     tokens = {MAS,MENOS,POR,DIVISION,IGUAL,PARENTESIS_IZQ,PARENTESIS_DER,
               NUMERO, PUNTO_Y_COMA, ASIGNACION, IF, ELSE,THEN, WHILE, MAYOR, MENOR,
-              MAYOR_IGUAL,DISTINTO, MENOR_IGUAL, TIPO, CADENA, IMPRIMIR, BEGIN, END, ID, Y, INVOCO,CON_PARAMETROS,DECLARO,LAS_VARIABLES, PUNTO, COMA, LA_FUNCION}
+              MAYOR_IGUAL,DISTINTO, MENOR_IGUAL, TIPO, CADENA, IMPRIMIR, BEGIN, END, ID, Y, INVOCO,CON_PARAMETROS,DECLARO,LAS_VARIABLES, PUNTO, COMA, LA_FUNCION, RETURN}
     ignore = ' \t' 
     ignore_comment = r'\#.*'
     @_(r'\bes\b|\bque\b')
@@ -44,11 +44,13 @@ class CheLexer(Lexer):
     MAYOR = r'\bmayor\b'
     MENOR = r'\bmenor\b'
     TIPO = r'\b(?:entero|flotante|cadena|doble)\b' # dejamos estos tipos nomas, estamos abierto a cambios .
-    IMPRIMIR = r'\b(?:imprimo|lo pongo en la epson|mostrar por pantalla|pantalleame|escupi)\b'
+    IMPRIMIR = r'\b(?:imprimo|lo pongo en la epson|mostrar por pantalla)\b'
     BEGIN = r'\bcomienza\b'
     END = r'\btermina\b'
     CADENA = r'"[^"]*"'
+    RETURN = r'\b(?:devuelvo|retorno|revolea|lanza|devolveme)\b'
     ID = r'[a-zA-Z_][a-zA-Z0-9_]*'
+
     # Line number tracking
     @_(r'\n+')
     def ignore_newline(self, t):

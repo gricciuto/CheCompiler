@@ -37,7 +37,7 @@ class CheCheckerTester(unittest.TestCase):
         self.checker.visit(Declaracion("flotante", ["a"]))
 
         self.assertEqual(len(self.checker.errores), 1)
-        self.assertIn("ya fue declarada", self.checker.errores[0])
+        self.assertIn("'a'", self.checker.errores[0])
 
     # =====================================================
     # Asignaciones
@@ -230,18 +230,21 @@ class CheCheckerTester(unittest.TestCase):
     # =====================================================
 
     def test_declaracion_funcion_valida(self):
-        nodo = DeclaracionFuncion("entero", "suma", ["a", "b"], [])
+        cuerpo = [Retorno(Valor(0, "entero"), 1)]
+        nodo = DeclaracionFuncion("entero", "suma", [("entero", "a"), ("entero", "b")], cuerpo)
         self.checker.visit(nodo)
 
-        self.assertIn("suma", self.checker.funciones)
+        self.assertIn("suma", self.checker.symbols)
+        self.assertEqual(self.checker.symbols["suma"].tipoDeclaracion, "Funcion")
         self.assertEqual(len(self.checker.errores), 0)
 
     def test_declaracion_funcion_duplicada(self):
-        self.checker.visit(DeclaracionFuncion("entero", "suma", [], []))
-        self.checker.visit(DeclaracionFuncion("flotante", "suma", [], []))
+        cuerpo = [Retorno(Valor(0, "entero"), 1)]
+        self.checker.visit(DeclaracionFuncion("entero", "suma", [], cuerpo))
+        self.checker.visit(DeclaracionFuncion("flotante", "suma", [], cuerpo))
 
         self.assertEqual(len(self.checker.errores), 1)
-        self.assertIn("ya fue declarada", self.checker.errores[0])
+        self.assertIn("'suma'", self.checker.errores[0])
 
     def test_declaracion_funcion_tipo_retorno_invalido(self):
         nodo = DeclaracionFuncion("booleano", "f", [], [])
@@ -250,21 +253,102 @@ class CheCheckerTester(unittest.TestCase):
         self.assertEqual(len(self.checker.errores), 1)
 
     def test_declaracion_funcion_parametros_scope_local(self):
-        cuerpo = [Imprimir(Variable("a", 1))]
-        nodo = DeclaracionFuncion("entero", "f", ["a"], cuerpo)
+        cuerpo = [Imprimir(Variable("a", 1)), Retorno(Valor(0, "entero"), 1)]
+        nodo = DeclaracionFuncion("entero", "f", [("entero", "a")], cuerpo)
         self.checker.visit(nodo)
 
         self.assertEqual(len(self.checker.errores), 0)
+        self.assertIn("f::a", self.checker.symbols)
         self.assertNotIn("a", self.checker.symbols)
 
+    def test_funcion_sin_retorno(self):
+        cuerpo = [Imprimir(Valor(1, "entero"), 1)]
+        nodo = DeclaracionFuncion("entero", "f", [], cuerpo)
+        self.checker.visit(nodo)
+
+        self.assertEqual(len(self.checker.errores), 1)
+        self.assertIn("no retorna", self.checker.errores[0])
+
+    def test_funcion_si_sino_retorna_en_ambos_caminos(self):
+        condicion = BinOp(Valor(1, "entero"), "menor", Valor(2, "entero"), 1)
+        cuerpo = [
+            InstruccionSi(
+                condicion,
+                [Retorno(Valor(1, "entero"), 1)],
+                [Retorno(Valor(2, "entero"), 1)],
+                1,
+            )
+        ]
+        self.checker.visit(DeclaracionFuncion("entero", "f", [], cuerpo))
+
+        self.assertEqual(len(self.checker.errores), 0)
+
+    def test_funcion_si_sin_sino_no_garantiza_retorno(self):
+        condicion = BinOp(Valor(1, "entero"), "menor", Valor(2, "entero"), 1)
+        cuerpo = [
+            InstruccionSi(condicion, [Retorno(Valor(1, "entero"), 1)], None, 1)
+        ]
+        self.checker.visit(DeclaracionFuncion("entero", "f", [], cuerpo))
+
+        self.assertEqual(len(self.checker.errores), 1)
+        self.assertIn("no retorna", self.checker.errores[0])
+
+    def test_funcion_que_retorna_despues_de_un_si(self):
+        # Si los dos caminos retornan, el 'devuelvo' posterior es inalcanzable
+        # pero el bloque igual cumple: no debe haber error.
+        condicion = BinOp(Valor(1, "entero"), "menor", Valor(2, "entero"), 1)
+        cuerpo = [
+            InstruccionSi(
+                condicion,
+                [Retorno(Valor(1, "entero"), 1)],
+                [Retorno(Valor(2, "entero"), 1)],
+                1,
+            ),
+            Retorno(Valor(3, "entero"), 1),
+        ]
+        self.checker.visit(DeclaracionFuncion("entero", "f", [], cuerpo))
+
+        self.assertEqual(len(self.checker.errores), 0)
+
+    def test_retorno_fuera_de_funcion(self):
+        self.checker.visit(Retorno(Valor(1, "entero"), 1))
+
+        self.assertEqual(len(self.checker.errores), 1)
+        self.assertIn("fuera de una función", self.checker.errores[0])
+
     def test_invocacion_funcion_declarada(self):
-        self.checker.visit(DeclaracionFuncion("flotante", "f", [], []))
+        cuerpo = [Retorno(Valor(1.5, "flotante"), 1)]
+        self.checker.visit(DeclaracionFuncion("flotante", "f", [("entero", "x")], cuerpo))
 
         nodo = Invocacion("f", self.valor(1))
         self.checker.visit(nodo)
 
         self.assertEqual(nodo.tipo, "flotante")
         self.assertEqual(len(self.checker.errores), 0)
+
+    def test_invocacion_varios_argumentos(self):
+        cuerpo = [Retorno(Valor(0, "entero"), 1)]
+        self.checker.visit(
+            DeclaracionFuncion("entero", "suma", [("entero", "a"), ("entero", "b")], cuerpo)
+        )
+
+        nodo = Invocacion("suma", [self.valor(1), self.valor(2)])
+        self.checker.visit(nodo)
+
+        self.assertEqual(nodo.tipo, "entero")
+        self.assertEqual(len(self.checker.errores), 0)
+
+    def test_invocacion_aridad_incorrecta(self):
+        cuerpo = [Retorno(Valor(0, "entero"), 1)]
+        self.checker.visit(
+            DeclaracionFuncion("entero", "suma", [("entero", "a"), ("entero", "b")], cuerpo)
+        )
+
+        nodo = Invocacion("suma", [self.valor(1)])
+        self.checker.visit(nodo)
+
+        self.assertEqual(len(self.checker.errores), 1)
+        self.assertIn("argumento", self.checker.errores[0])
 
     def test_invocacion_funcion_no_declarada(self):
         nodo = Invocacion("g", self.valor(1))

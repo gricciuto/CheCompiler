@@ -7,7 +7,7 @@ class CodeGenerator:
     def __init__(self):
         # Modulo LLVM
         self.module = ir.Module(name="programa")
-
+        self.funciones = {} #Relaciona los nombres con los ir de funcion
         # Tipos base
         self.i32 = ir.IntType(32)
         self.i8 = ir.IntType(8)
@@ -29,8 +29,13 @@ class CodeGenerator:
         entry = self.funcion.append_basic_block("entry")
         self.builder = ir.IRBuilder(entry)
 
-        # Tabla de simbolos: nombre -> direccion de memoria LLVM
+        # Tabla de simbolos del scope actual: nombre -> (direccion, tipo LLVM)
         self.variables = {}
+        # Variables de nivel superior: existen como globales del modulo y
+        # por eso son visibles dentro de las funciones.
+        self.globales = {}
+        # Distingue declaraciones de main (globales) de las de una funcion (locales)
+        self.en_funcion = False
         self.contador_str = 0
 
         # Formatos globales para printf
@@ -67,6 +72,12 @@ class CodeGenerator:
         else:
             raise Exception(f"Tipo no soportado en LLVM: {tipo_str}")
 
+    def _buscar_variable(self, nombre):
+        """Locales/parametros del scope actual primero, despues los globales."""
+        if nombre in self.variables:
+            return self.variables[nombre]
+        return self.globales.get(nombre)
+
     def _igualar_tipos_binop(self, izq, der):
         """Si se opera entre int y float/double, promueve ambos al tipo más grande."""
         if izq.type == der.type:
@@ -96,16 +107,26 @@ class CodeGenerator:
             if nombre in self.variables:
                 raise Exception(f"Variable ya declarada: {nombre}")
 
-            # Siempre reservar en el bloque entry para evitar fallos en while/if
-
-            with self.builder.goto_entry_block():
-                direccion = self.builder.alloca(tipo_llvm, name=nombre)
-                if tipo_llvm == self.i8.as_pointer():
-                    cero = ir.Constant(self.i32, 0)
-                    ptr_vacio = self.builder.gep(self.str_vacia, [cero, cero], inbounds=True)
-                    self.builder.store(ptr_vacio, direccion)
-
-            self.variables[nombre] =(direccion,tipo_llvm)
+            if self.en_funcion:
+                # Local: se reserva en el bloque entry de la funcion para
+                # evitar fallos dentro de while/if.
+                with self.builder.goto_entry_block():
+                    direccion = self.builder.alloca(tipo_llvm, name=nombre)
+                    if tipo_llvm == self.i8.as_pointer():
+                        cero = ir.Constant(self.i32, 0)
+                        ptr_vacio = self.builder.gep(self.str_vacia, [cero, cero], inbounds=True)
+                        self.builder.store(ptr_vacio, direccion)
+                self.variables[nombre] = (direccion, tipo_llvm)
+            else:
+                # Global: ya se creo como variable de modulo en la fase previa,
+                # asi que main y las funciones comparten la MISMA direccion.
+                entrada = self.globales.get(nombre)
+                if entrada is None:
+                    gv = ir.GlobalVariable(self.module, tipo_llvm, name=f"global_{nombre}")
+                    gv.initializer = self._inicial_global(tipo_llvm)
+                    entrada = (gv, tipo_llvm)
+                    self.globales[nombre] = entrada
+                self.variables[nombre] = entrada
 
     # =====================================
     # Generar expresiones
@@ -136,10 +157,11 @@ class CodeGenerator:
                 raise Exception(f"Tipo no soportado: {nodo.tipo}")
         # Variable
         elif isinstance(nodo, Variable):
-            if nodo.nombre not in self.variables:
+            entrada = self._buscar_variable(nodo.nombre)
+            if entrada is None:
                 raise Exception(f"Variable no declarada: {nodo.nombre}")
 
-            direccion,tipo_variable = self.variables[nodo.nombre]
+            direccion, tipo_variable = entrada
             return self.builder.load(direccion, name=f"cargar_{nodo.nombre}")
 
         # Operacion binaria
@@ -213,7 +235,22 @@ class CodeGenerator:
             if val.type in (self.float, self.double):
                 return self.builder.fneg(val)
             return self.builder.neg(val)
+        elif isinstance(nodo, Invocacion):
+            fn = self.funciones.get(nodo.nombre)
+            if fn is None:
+                raise Exception(f"Función no declarada: {nodo.nombre}")
 
+            # Cada argumento se convierte al tipo del parametro correspondiente:
+            # si la funcion espera flotante y le pasas 10 (i32), hay que promoverlo.
+            tipos_params = fn.function_type.args
+            args = []
+            for i, argumento in enumerate(nodo.argumentos):
+                valor = self.generar_expresion(argumento)
+                if i < len(tipos_params):
+                    valor = self._convertir_a_tipo(valor, tipos_params[i])
+                args.append(valor)
+
+            return self.builder.call(fn, args, name=f"llamada_{nodo.nombre}")
         raise Exception(f"Expresion no soportada: {type(nodo).__name__}")
 
     # =====================================
@@ -221,11 +258,12 @@ class CodeGenerator:
     # =====================================
 
     def generar_asignacion(self, nodo):
-        if nodo.id not in self.variables:
+        entrada = self._buscar_variable(nodo.id)
+        if entrada is None:
             raise Exception(f"Variable no declarada: {nodo.id}")
 
         valor = self.generar_expresion(nodo.valor)
-        direccion, tipo_variable = self.variables[nodo.id]
+        direccion, tipo_variable = entrada
         valor = self._convertir_a_tipo(valor, tipo_variable)
         self.builder.store(valor, direccion)
 
@@ -279,6 +317,13 @@ class CodeGenerator:
             self.generar_mientras(nodo)
         elif isinstance(nodo, Imprimir):
             self.generar_imprimir(nodo)
+        elif isinstance(nodo, DeclaracionFuncion):
+            self.generar_funcion(nodo)
+        elif isinstance(nodo, Retorno):
+            self.generar_retorno(nodo)
+        elif isinstance(nodo, Invocacion):
+            # Llamada usada como instruccion: se descarta el resultado.
+            self.generar_expresion(nodo)
         else:
             raise Exception(f"Instruccion no soportada: {type(nodo).__name__}")
 
@@ -314,6 +359,11 @@ class CodeGenerator:
 
         self.builder.position_at_end(bloque_end)
 
+    def generar_retorno(self, nodo):
+        valor = self.generar_expresion(nodo.valor)
+        tipo_ret = self.funcion.function_type.return_type
+        valor = self._convertir_a_tipo(valor, tipo_ret)
+        self.builder.ret(valor)
     def generar_mientras(self, nodo):
         bloque_condicion = self.funcion.append_basic_block("while_cond")
         bloque_cuerpo = self.funcion.append_basic_block("while_body")
@@ -332,16 +382,109 @@ class CodeGenerator:
 
         self.builder.position_at_end(bloque_end)
 
+    def _valor_cero(self, tipo_llvm):
+        if tipo_llvm == self.i8.as_pointer():
+            return ir.Constant(tipo_llvm, None)  # puntero null
+        if tipo_llvm in (self.float, self.double):
+            return ir.Constant(tipo_llvm, 0.0)
+        return ir.Constant(tipo_llvm, 0)
+
+    def _inicial_global(self, tipo_llvm):
+        # Una cadena global arranca apuntando a la cadena vacia, no a null,
+        # asi imprimirla antes de asignarle algo no rompe.
+        if tipo_llvm == self.i8.as_pointer():
+            return self.str_vacia.bitcast(self.i8.as_pointer())
+        return self._valor_cero(tipo_llvm)
+
+    def generar_funcion(self, nodo):
+        fn = self.funciones[nodo.nombre]
+
+        # guardar contexto de main
+        fn_ant, builder_ant, variables_ant = self.funcion, self.builder, self.variables
+        en_funcion_ant = self.en_funcion
+
+        self.funcion = fn
+        self.variables = {}  # scope nuevo, como en el checker
+        self.en_funcion = True
+        entrada = fn.append_basic_block("entry")
+        self.builder = ir.IRBuilder(entrada)
+
+        for (tipo_param, nombre), arg in zip(nodo.parametros, fn.args):
+            arg.name = nombre
+            tipo_llvm = self._obtener_tipo_llvm(tipo_param)
+            dir_param = self.builder.alloca(tipo_llvm, name=nombre)
+            self.builder.store(arg, dir_param)
+            self.variables[nombre] = (dir_param, tipo_llvm)
+
+        self.generar_bloque(nodo.cuerpo)
+
+        if not self.builder.block.is_terminated:
+            self.builder.ret(self._valor_cero(self._obtener_tipo_llvm(nodo.tipo)))
+
+        # restaurar contexto de main
+        self.funcion, self.builder, self.variables = fn_ant, builder_ant, variables_ant
+        self.en_funcion = en_funcion_ant
+
     # =====================================
     # Generar programa
     # =====================================
+    #La fase previa
+    def declarar_funcion_llvm(self, nodo):
+        tipo_ret = self._obtener_tipo_llvm(nodo.tipo)
+        tipos_params = [self._obtener_tipo_llvm(t) for t, _ in nodo.parametros]
+        tipo_fn = ir.FunctionType(tipo_ret, tipos_params)
+        fn = ir.Function(self.module, tipo_fn, name=nodo.nombre)
+        self.funciones[nodo.nombre] = fn
+
+    def declarar_globales_llvm(self, instrucciones):
+        """Crea TODAS las variables de nivel superior antes de generar cuerpos,
+        para que las funciones puedan leerlas/escribirlas sin importar el orden."""
+        declaradas = []
+        self._recolectar_declaraciones(instrucciones, declaradas)
+        for tipo_str, nombre in declaradas:
+            if nombre in self.globales:
+                continue
+            tipo_llvm = self._obtener_tipo_llvm(tipo_str)
+            gv = ir.GlobalVariable(self.module, tipo_llvm, name=f"global_{nombre}")
+            gv.initializer = self._inicial_global(tipo_llvm)
+            self.globales[nombre] = (gv, tipo_llvm)
+
+    def _recolectar_declaraciones(self, instrucciones, destino):
+        for inst in instrucciones:
+            if isinstance(inst, Declaracion) and not isinstance(inst, DeclaracionFuncion):
+                for nombre in inst.lista_variables:
+                    destino.append((inst.tipo, nombre))
+            elif isinstance(inst, InstruccionSi):
+                self._recolectar_declaraciones(inst.bloqueverdadero, destino)
+                if inst.bloquefalso is not None:
+                    self._recolectar_declaraciones(inst.bloquefalso, destino)
+            elif isinstance(inst, InstruccionMientras):
+                self._recolectar_declaraciones(inst.cuerpo, destino)
 
     def generar_programa(self, instrucciones):
-        # Si el parser devuelve un nodo suelto en vez de lista, lo envolvemos
         if not isinstance(instrucciones, list):
             instrucciones = [instrucciones]
 
-        self.generar_bloque(instrucciones)
+        # Fase 1: prototipos de todas las funciones (permite llamadas hacia
+        # adelante y recursion)
+        for inst in instrucciones:
+            if isinstance(inst, DeclaracionFuncion):
+                self.declarar_funcion_llvm(inst)
+
+        # Fase 2: todas las variables de nivel superior como globales del modulo
+        self.declarar_globales_llvm(instrucciones)
+
+        # Fase 3: cuerpos de las funciones (cada uno cambia y restaura contexto)
+        for inst in instrucciones:
+            if isinstance(inst, DeclaracionFuncion):
+                self.generar_funcion(inst)
+
+        # Fase 4: main, sin las declaraciones de funcion
+        for inst in instrucciones:
+            if not isinstance(inst, DeclaracionFuncion):
+                if self.builder.block.is_terminated:
+                    break
+                self.generar_instruccion(inst)
 
         if not self.builder.block.is_terminated:
             self.builder.ret(ir.Constant(self.i32, 0))
