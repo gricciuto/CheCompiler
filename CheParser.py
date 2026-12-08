@@ -81,10 +81,10 @@ class CheParser(Parser):
     def asignacion(self,p):
         return ast.Asignacion(p.ID,p.expresion, lineno= p.lineno)
 
-    @_(' IF comparacion THEN bloque PUNTO_Y_COMA ELSE bloque PUNTO_Y_COMA')
+    @_(' IF comparacion THEN bloque ELSE bloque')
     def seleccion(self,p):
         return ast.InstruccionSi(p.comparacion,p.bloque0,p.bloque1,lineno=p.lineno)
-    @_('IF comparacion THEN bloque PUNTO_Y_COMA')
+    @_('IF comparacion THEN bloque')
     def seleccion (self,p):
         return ast.InstruccionSi(p.comparacion,p.bloque,[], lineno=p.lineno)
     @_('WHILE comparacion bloque')

@@ -6,6 +6,7 @@ if __name__ == "__main__":
     from CheParser import CheParser
     from CheChecker import check_program, SemanticError
     from CheGenCodIR import CodeGenerator
+    from CheGenCodHaxe import CheGenCodHaxe
     import CheCompiladorLLVM
 
 
@@ -23,6 +24,13 @@ if __name__ == "__main__":
         comienza
         declaro entero la variable g punto y coma
         g le asigno 10 punto y coma
+        si g mayor c entonces comienza
+            lo pongo en la epson abro parentesis "Dentro del if" cierro parentesis punto y coma
+            devuelvo 10 punto y coma 
+            termina
+        sino comienza
+            lo pongo en la epson abro parentesis "Dentro del else" cierro parentesis punto y coma
+            termina
         imprimo abro parentesis g cierro parentesis punto y coma
         devolveme 10 punto y coma
         termina punto y coma
@@ -98,7 +106,7 @@ if __name__ == "__main__":
         print(e)
         sys.exit(1)  # Cortamos la ejecucion para que no genere codigo si hay errores semanticos
 
-    # Mostramos el AST 
+    # Mostramos el AST
     print("AST Resultante:")
     print("=" * 50)
     for inst in ast:
@@ -106,11 +114,16 @@ if __name__ == "__main__":
         print()
 
     # Generacion de codigo IR
-    
+
     module = generador.generar_programa(ast)
     print("LLVM IR Generado:")
     print("=" * 50)
     print(module)
     # compilacion a ejecutable
     ruta = CheCompiladorLLVM.compilar(module, "salida/pru.exe")
+
+    # Generacion de Haxe
+    generadorHaxe = CheGenCodHaxe()
+    generadorHaxe.compilar(ast,"salida/Main.hx")
+
     print("Ejecutable generado:", ruta.resolve())
