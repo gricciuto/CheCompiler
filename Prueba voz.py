@@ -258,9 +258,34 @@ def escuchar_vivo(modelo_path: str, samplerate: int = 16000):
     print('    "a le asigno diez punto y coma"')
     print('    "imprimo abro parentesis a cierro parentesis punto y coma"')
     print()
+    # Listar dispositivos de entrada disponibles
+    print("\n🎤 Dispositivos de entrada disponibles:")
+    dispositivos = sd.query_devices()
+    for i, d in enumerate(dispositivos):
+        if d['max_input_channels'] > 0:
+            marca = " ▸ DEFAULT" if i == sd.default.device[0] else ""
+            print(f"  [{i}] {d['name']}{marca}")
+
+    # Pedir al usuario que elija
+    while True:
+        try:
+            entrada = input("\n🎤 Elegí el número del micrófono (Enter = default): ").strip()
+            if entrada == "":
+                device_id = None  # usa default del sistema
+                break
+            device_id = int(entrada)
+            if device_id < 0 or device_id >= len(dispositivos):
+                print("❌ Número inválido, probá de nuevo.")
+                continue
+            if dispositivos[device_id]['max_input_channels'] == 0:
+                print("❌ Ese dispositivo no tiene entrada de audio.")
+                continue
+            break
+        except ValueError:
+            print("❌ Ingresá un número válido.")
 
     with sd.RawInputStream(samplerate=samplerate, blocksize=8000, dtype='int16',
-                           channels=1, callback=callback_audio, device=4):
+                           channels=1, callback=callback_audio, device=device_id):
         while True:
             data = COLA_AUDIO.get()
             if rec.AcceptWaveform(data):
