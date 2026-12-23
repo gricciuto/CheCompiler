@@ -1,0 +1,271 @@
+
+/* ===== ESTILO GENERAL ===== */
+
+QWidget {
+    background-color: #18181b;
+    color: #f1eeee;
+    font-family: "Segoe UI";
+    font-size: 13px;
+}
+
+QMainWindow {
+    background-color: #141416;
+}
+
+/* ===== CONTENEDORES ===== */
+
+QFrame#frame {
+    background-color: #18181b;
+    border: 1px solid #35353d;
+    border-radius: 14px;
+}
+
+/* Header */
+QWidget#widget {
+    background-color: #1e1e21;
+    border: none;
+}
+
+/* Toolbar */
+QWidget#widget_2 {
+    background-color: #202024;
+    border: 1px solid #36363e;
+    border-radius: 10px;
+}
+
+/* Panel principal */
+QWidget#widget_5,
+QWidget#widget_6,
+QWidget#widget_7 {
+    background-color: #202024;
+    border: 1px solid #36363e;
+    border-radius: 10px;
+}
+
+/* Widgets internos */
+QWidget#widget_3,
+QWidget#widget_4,
+QWidget#widget_8 {
+    background-color: transparent;
+    border: none;
+}
+
+/* ===== TITULOS ===== */
+
+QLabel {
+    background: transparent;
+    border: none;
+}
+
+/* Marca */
+QLabel#label {
+    color: #f4eeee;
+    font-size: 19px;
+    font-weight: bold;
+}
+
+/* Título principal */
+QLabel#label_2 {
+    color: #f4eeee;
+    font-size: 30px;
+    font-weight: bold;
+}
+
+/* Subtítulo */
+QLabel#label_3 {
+    color: #a6a1ab;
+    font-size: 13px;
+}
+
+/* Etiquetas de campos */
+QLabel#label_4,
+QLabel#label_5,
+QLabel#label_6 {
+    color: #b4aeb8;
+    font-size: 12px;
+}
+
+/* Títulos de paneles */
+QLabel#label_7,
+QLabel#label_8,
+QLabel#label_10 {
+    color: #f1eeee;
+    font-size: 13px;
+    font-weight: bold;
+}
+
+/* Estado */
+QLabel#label_9 {
+    color: #83dfb3;
+    background-color: #22382e;
+    border-radius: 5px;
+    padding: 4px 9px;
+    font-size: 11px;
+}
+
+/* ===== CAMPOS DE ENTRADA ===== */
+
+QLineEdit,
+QComboBox {
+    background-color: #18181b;
+    color: #f1eeee;
+    border: 1px solid #383840;
+    border-radius: 7px;
+    padding: 8px 12px;
+    min-height: 20px;
+    selection-background-color: #79503e;
+}
+
+QLineEdit:focus,
+QComboBox:focus {
+    border: 1px solid #ff936b;
+}
+
+QComboBox::drop-down {
+    border: none;
+    width: 25px;
+}
+
+QComboBox QAbstractItemView {
+    background-color: #222226;
+    color: #f1eeee;
+    border: 1px solid #383840;
+    selection-background-color: #493328;
+    outline: none;
+}
+
+/* ===== BOTONES ===== */
+
+QPushButton {
+    background-color: #252529;
+    color: #f1eeee;
+    border: 1px solid #383840;
+    border-radius: 7px;
+    padding: 9px 16px;
+    font-weight: 500;
+}
+
+QPushButton:hover {
+    background-color: #303036;
+    border-color: #505058;
+}
+
+QPushButton:pressed {
+    background-color: #19191c;
+}
+
+QPushButton:disabled {
+    color: #77737b;
+    background-color: #222226;
+    border-color: #303036;
+}
+
+/* Compilar */
+QPushButton#compileButton {
+    background-color: #ff9066;
+    color: #18120f;
+    border: none;
+    font-weight: bold;
+    padding: 10px 22px;
+}
+
+QPushButton#compileButton:hover {
+    background-color: #ffa581;
+}
+
+QPushButton#compileButton:pressed {
+    background-color: #e77b52;
+}
+
+/* Ejecutar y voz */
+QPushButton#pushButton_2,
+QPushButton#pushButton_5 {
+    background-color: #35271f;
+    color: #ff986f;
+    border: 1px solid #79543f;
+    font-weight: bold;
+}
+
+QPushButton#pushButton_2:hover,
+QPushButton#pushButton_5:hover {
+    background-color: #493126;
+}
+
+/* ===== EDITOR ===== */
+
+QPlainTextEdit#plainTextEdit {
+    background-color: #18181b;
+    color: #e7e0ea;
+    border: 1px solid #36363e;
+    border-radius: 8px;
+    font-family: "Consolas";
+    font-size: 15px;
+    padding: 12px;
+    selection-background-color: #43343f;
+    selection-color: #ffffff;
+}
+
+/* ===== CONSOLA ===== */
+
+QPlainTextEdit#plainTextEdit_2 {
+    background-color: #18181b;
+    color: #e7e0ea;
+    border: none;
+    font-family: "Consolas";
+    font-size: 12px;
+    padding: 10px;
+    selection-background-color: #43343f;
+}
+
+/* ===== SEPARADORES ===== */
+
+QFrame#line,
+QFrame#line_2,
+QFrame#line_3 {
+    background-color: #383840;
+    border: none;
+    min-height: 1px;
+    max-height: 1px;
+}
+
+/* ===== SCROLL VERTICAL ===== */
+
+QScrollBar:vertical {
+    background: #18181b;
+    width: 9px;
+    margin: 0;
+}
+
+QScrollBar::handle:vertical {
+    background: #404047;
+    border-radius: 4px;
+    min-height: 24px;
+}
+
+QScrollBar::handle:vertical:hover {
+    background: #55555e;
+}
+
+QScrollBar::add-line:vertical,
+QScrollBar::sub-line:vertical {
+    height: 0;
+}
+
+/* ===== SCROLL HORIZONTAL ===== */
+
+QScrollBar:horizontal {
+    background: #18181b;
+    height: 9px;
+    margin: 0;
+}
+
+QScrollBar::handle:horizontal {
+    background: #404047;
+    border-radius: 4px;
+    min-width: 24px;
+}
+
+QScrollBar::add-line:horizontal,
+QScrollBar::sub-line:horizontal {
+    width: 0;
+}
