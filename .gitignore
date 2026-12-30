@@ -22,4 +22,8 @@ htmlcov/
 
 # Modelos de voz (pesados, se descargan aparte)
 vosk-model-*/
+models/
 *.model
+
+# Salidas generadas por el compilador
+salida/

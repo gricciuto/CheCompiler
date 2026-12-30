@@ -11,6 +11,7 @@ import os
 import json
 import queue
 import subprocess
+import re
 from pathlib import Path
 
 # Asegurar que el compilador sea importable
@@ -18,9 +19,10 @@ sys.path.insert(0, str(Path(__file__).parent.parent))  # ajusta si movés el arc
 
 try:
     import sounddevice as sd
-    from vosk import Model, KaldiRecognizer
+    import numpy as np
+    import sherpa_onnx
 except ImportError:
-    print("❌ Faltan dependencias: pip install vosk sounddevice")
+    print("❌ Faltan dependencias: pip install sherpa-onnx sounddevice numpy")
     sys.exit(1)
 
 # ──────────────────────────────────────────────────────────────
@@ -203,6 +205,10 @@ def normalizar_para_lexer(texto_crudo: str) -> str:
     """
     t = texto_crudo.lower().strip()
 
+    # 0. Sacar puntuación que mete el reconocedor de voz (no toca la palabra "coma")
+    t = re.sub(r"[,.;:!?¡¿]", " ", t)
+    t = re.sub(r"\s+", " ", t).strip()
+
     # 1. Reemplazos fijos
     for k in CLAVE_ORDEN:
         v = MAPA_GRAMATICA[k]
@@ -240,17 +246,31 @@ def callback_audio(indata, frames, time, status):
         print(f"⚠️ Audio status: {status}")
     COLA_AUDIO.put(bytes(indata))
 
-def escuchar_vivo(modelo_path: str, samplerate: int = 16000):
+def escuchar_vivo(modelo_dir: str, samplerate: int = 16000):
     """
-    Generador que yield frases completas reconocidas.
+    Generador que yield frases completas reconocidas (sherpa-onnx streaming).
     """
-    if not Path(modelo_path).exists():
-        raise FileNotFoundError(f"Modelo Vosk no encontrado en: {modelo_path}")
+    modelo_path = Path(modelo_dir).resolve()
+    if not modelo_path.exists():
+        raise FileNotFoundError(f"Modelo sherpa-onnx no encontrado en: {modelo_path}")
 
-    print(f"🔄 Cargando modelo Vosk desde {modelo_path}...")
-    model = Model(modelo_path)
-    rec = KaldiRecognizer(model, samplerate)
-    rec.SetWords(True)
+    print(f"🔄 Cargando modelo sherpa-onnx desde {modelo_path}...")
+    recognizer = sherpa_onnx.OnlineRecognizer.from_transducer(
+        tokens=str(modelo_path / "tokens.txt"),
+        encoder=str(modelo_path / "encoder.onnx"),
+        decoder=str(modelo_path / "decoder.onnx"),
+        joiner=str(modelo_path / "joiner.onnx"),
+        num_threads=2,
+        sample_rate=samplerate,
+        feature_dim=80,
+        decoding_method="greedy_search",
+        provider="cpu",
+        enable_endpoint_detection=True,
+        rule1_min_trailing_silence=2.4,
+        rule2_min_trailing_silence=1.2,
+        rule3_min_utterance_length=300,
+    )
+    stream = recognizer.create_stream()
 
     print("🎙️  Escuchando... (Ctrl+C para salir)")
     print("    Decí cosas como:")
@@ -258,6 +278,7 @@ def escuchar_vivo(modelo_path: str, samplerate: int = 16000):
     print('    "a le asigno diez punto y coma"')
     print('    "imprimo abro parentesis a cierro parentesis punto y coma"')
     print()
+
     # Listar dispositivos de entrada disponibles
     print("\n🎤 Dispositivos de entrada disponibles:")
     dispositivos = sd.query_devices()
@@ -266,12 +287,11 @@ def escuchar_vivo(modelo_path: str, samplerate: int = 16000):
             marca = " ▸ DEFAULT" if i == sd.default.device[0] else ""
             print(f"  [{i}] {d['name']}{marca}")
 
-    # Pedir al usuario que elija
     while True:
         try:
             entrada = input("\n🎤 Elegí el número del micrófono (Enter = default): ").strip()
             if entrada == "":
-                device_id = None  # usa default del sistema
+                device_id = None
                 break
             device_id = int(entrada)
             if device_id < 0 or device_id >= len(dispositivos):
@@ -284,20 +304,34 @@ def escuchar_vivo(modelo_path: str, samplerate: int = 16000):
         except ValueError:
             print("❌ Ingresá un número válido.")
 
-    with sd.RawInputStream(samplerate=samplerate, blocksize=8000, dtype='int16',
+    mostrado = ""
+    with sd.RawInputStream(samplerate=samplerate, blocksize=1600, dtype='int16',
                            channels=1, callback=callback_audio, device=device_id):
         while True:
             data = COLA_AUDIO.get()
-            if rec.AcceptWaveform(data):
-                resultado = json.loads(rec.Result())
-                texto = resultado.get("text", "").strip()
-                if texto:
-                    yield texto
-            else:
-                partial = json.loads(rec.PartialResult()).get("partial", "")
-                if partial:
-                    print(f"\r  ... {partial}", end="", flush=True)
+            muestras = np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768.0
+            stream.accept_waveform(samplerate, muestras)
 
+            while recognizer.is_ready(stream):
+                recognizer.decode_stream(stream)
+
+            texto = recognizer.get_result(stream)
+
+            if texto and texto != mostrado:
+                if texto.startswith(mostrado):
+                    print(texto[len(mostrado):], end="", flush=True)
+                else:
+                    print(f"\r  ... {texto}", end="", flush=True)
+                mostrado = texto
+
+            if recognizer.is_endpoint(stream):
+                reconocido = texto.strip()
+                if reconocido:
+                    print()
+                recognizer.reset(stream)
+                mostrado = ""
+                if reconocido:
+                    yield reconocido
 
 # ──────────────────────────────────────────────────────────────
 # 4. PIPELINE DEL COMPILADOR (tuyo, sin cambios)
@@ -359,9 +393,10 @@ def compilar_y_ejecutar(texto_normalizado: str) -> bool:
 
 def main():
     import argparse
-    parser = argparse.ArgumentParser(description="CheCompiler por voz (Vosk)")
-    parser.add_argument("--modelo", default="vosk-model-small-es-0.42",
-                        help="Ruta al modelo Vosk descomprimido")
+    parser = argparse.ArgumentParser(description="CheCompiler por voz (sherpa-onnx)")
+    parser.add_argument("--modelo",
+                        default="models/sherpa-onnx-streaming-zipformer-es-kroko-2025-08-06",
+                        help="Ruta a la carpeta del modelo sherpa-onnx")
     parser.add_argument("--samplerate", type=int, default=16000,
                         help="Sample rate del micrófono (default 16000)")
     args = parser.parse_args()
@@ -377,8 +412,8 @@ def main():
 
     if not modelo_path.exists():
         print(f"❌ Modelo no encontrado: {modelo_path}")
-        print("   Descargalo de: https://alphacephei.com/vosk/models")
-        print("   Descomprimí y pasá la ruta con --modelo")
+        print("   Descargalo de: https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-es-kroko-2025-08-06")
+        print("   Descargá encoder.onnx, decoder.onnx, joiner.onnx y tokens.txt en esa carpeta")
         sys.exit(1)
 
     print("=" * 60)
