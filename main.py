@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
 )
 
 from ui.checompiler import Ui_MainWindow
-from ui.recursosUI import cargar_estilos,cargar_fuentes
+from ui.recursosUI import cargar_estilos, cargar_fuentes, corregirRuta
 
 from CheLexer import CheLexer
 from CheParser import CheParser
@@ -18,6 +18,7 @@ from CheChecker import check_program, SemanticError
 from CheGenCodIR import CodeGenerator
 from CheGenCodHaxe import CheGenCodHaxe
 import CheCompiladorLLVM
+import ui.Recursos.Recursos
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -31,7 +32,6 @@ class MainWindow(QMainWindow):
         # Inicializar interfaz
         self.ui = Ui_MainWindow()
         self.ui.setupUi(self)
-
         # Limpiar estilos locales de Qt Designer
         self.setStyleSheet("")
         self.ui.frame.setStyleSheet("")
@@ -239,9 +239,11 @@ if __name__ == "__main__":
     app = QApplication(sys.argv)
 
     cargar_fuentes()
+
     app.setStyleSheet(cargar_estilos())
     # Mostrar ventana
     ventana = MainWindow()
+
     ventana.show()
 
     sys.exit(app.exec())

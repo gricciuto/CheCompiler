@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 
 ################################################################################
-## Form generated from reading UI file 'CheCompiler.ui'
+## Form generated from reading UI file 'checompiler.ui'
 ##
 ## Created by: Qt User Interface Compiler version 6.12.1
 ##
@@ -25,6 +25,9 @@ class Ui_MainWindow(object):
         if not MainWindow.objectName():
             MainWindow.setObjectName(u"MainWindow")
         MainWindow.resize(1112, 871)
+        icon = QIcon()
+        icon.addFile(u"ui/Recursos/checompiler_icono.svg", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
+        MainWindow.setWindowIcon(icon)
         self.centralwidget = QWidget(MainWindow)
         self.centralwidget.setObjectName(u"centralwidget")
         self.gridLayout = QGridLayout(self.centralwidget)
@@ -39,10 +42,20 @@ class Ui_MainWindow(object):
         self.widget.setObjectName(u"widget")
         self.horizontalLayout = QHBoxLayout(self.widget)
         self.horizontalLayout.setObjectName(u"horizontalLayout")
-        self.label = QLabel(self.widget)
-        self.label.setObjectName(u"label")
+        self.logo = QLabel(self.widget)
+        self.logo.setObjectName(u"logo")
+        sizePolicy = QSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        sizePolicy.setHorizontalStretch(0)
+        sizePolicy.setVerticalStretch(0)
+        sizePolicy.setHeightForWidth(self.logo.sizePolicy().hasHeightForWidth())
+        self.logo.setSizePolicy(sizePolicy)
+        self.logo.setMinimumSize(QSize(100, 100))
+        self.logo.setMaximumSize(QSize(100, 100))
+        self.logo.setPixmap(QPixmap(u"ui/Recursos/checompiler_logo.svg"))
+        self.logo.setScaledContents(True)
+        self.logo.setWordWrap(False)
 
-        self.horizontalLayout.addWidget(self.label)
+        self.horizontalLayout.addWidget(self.logo)
 
         self.horizontalSpacer = QSpacerItem(40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
 
@@ -242,8 +255,8 @@ class Ui_MainWindow(object):
     # setupUi
 
     def retranslateUi(self, MainWindow):
-        MainWindow.setWindowTitle(QCoreApplication.translate("MainWindow", u"MainWindow", None))
-        self.label.setText(QCoreApplication.translate("MainWindow", u"CheCompiler", None))
+        MainWindow.setWindowTitle(QCoreApplication.translate("MainWindow", u"CheCompiler", None))
+        self.logo.setText("")
         self.pushButton.setText(QCoreApplication.translate("MainWindow", u"Salir", None))
         self.label_2.setText(QCoreApplication.translate("MainWindow", u"\u00c1rea de Trabajo", None))
         self.label_3.setText(QCoreApplication.translate("MainWindow", u"Escrib\u00ed o dict\u00e1 en lenguaje natural, eleg\u00ed el destino y ejecut\u00e1 el resultado", None))

@@ -1,0 +1,6 @@
+<RCC>
+  <qresource prefix="Logo">
+    <file>checompiler_icono.svg</file>
+    <file>checompiler_logo.svg</file>
+  </qresource>
+</RCC>
