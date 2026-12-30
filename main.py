@@ -11,6 +11,10 @@ from PySide6.QtWidgets import (
 
 from ui.checompiler import Ui_MainWindow
 from ui.recursosUI import cargar_estilos, cargar_fuentes, corregirRuta
+import numpy as np
+import sounddevice as sd
+from PySide6.QtCore import QThread
+from voz_whisper import TranscripcionWorker
 
 from CheLexer import CheLexer
 from CheParser import CheParser
@@ -44,6 +48,16 @@ class MainWindow(QMainWindow):
 
         # Ruta del ejecutable generado
         self.ruta_generada = None
+
+        # Estado del módulo de voz (faster-whisper)
+        self._grabando = False
+        self._frames = []
+        self._stream = None
+        self._modelo_whisper = None
+        self._hilo_voz = None
+        self._worker_voz = None
+        self._texto_btn_voz = self.ui.pushButton_5.text()
+        self._tooltip_btn_voz = self.ui.pushButton_5.toolTip()
 
         # Conectar botones
         self.ui.compileButton.clicked.connect(self.compilar)
@@ -226,9 +240,160 @@ class MainWindow(QMainWindow):
     # RECONOCIMIENTO DE VOZ
     # ==========================================
 
-    def iniciar_voz(self):
-        self.log("El reconocimiento de voz todavía no está implementado.")
+    #    def iniciar_voz(self):
+    #   self.log("El reconocimiento de voz todavía no está implementado.")
 
+# ==========================================
+    # RECONOCIMIENTO DE VOZ (faster-whisper)
+    # ==========================================
+
+    def iniciar_voz(self):
+        if self._hilo_voz is not None:
+            return
+
+        if not self._grabando:
+            self._iniciar_grabacion()
+        else:
+            self._detener_y_transcribir()
+
+    def _audio_callback(self, indata, frames, time_info, status):
+        if self._grabando:
+            self._frames.append(indata.copy())
+
+    def _iniciar_grabacion(self):
+        self._frames = []
+        try:
+            self._stream = sd.InputStream(
+                samplerate=16000,
+                channels=1,
+                dtype="float32",
+                callback=self._audio_callback,
+            )
+            self._grabando = True
+            self._stream.start()
+
+            if self._texto_btn_voz:
+                self.ui.pushButton_5.setText("Detener")
+            self.ui.pushButton_5.setToolTip("Detener grabación y transcribir")
+            self.ui.label_9.setText("Escuchando...")
+            self.log("Grabando... volvé a apretar el botón de voz para transcribir.")
+        except Exception as e:
+            self._grabando = False
+            if self._stream is not None:
+                try:
+                    self._stream.close()
+                except Exception:
+                    pass
+                self._stream = None
+            self.ui.label_9.setText("Error de micrófono")
+            self.log(f"ERROR DE MICRÓFONO: {e}")
+
+    def _detener_y_transcribir(self):
+        self._grabando = False
+
+        if self._stream is not None:
+            try:
+                self._stream.stop()
+                self._stream.close()
+            except Exception as e:
+                self.log(f"Advertencia al cerrar micrófono: {e}")
+            finally:
+                self._stream = None
+
+        if self._texto_btn_voz:
+            self.ui.pushButton_5.setText(self._texto_btn_voz)
+        self.ui.pushButton_5.setToolTip(self._tooltip_btn_voz)
+
+        if not self._frames:
+            self.ui.label_9.setText("Sin audio")
+            self.log("No se capturó audio.")
+            return
+
+        audio = np.concatenate(self._frames, axis=0).flatten().astype(np.float32)
+        self._frames = []
+
+        if len(audio) < 4800:  # Menos de ~0,3 s a 16 kHz
+            self.ui.label_9.setText("Audio muy corto")
+            self.log("Audio demasiado corto, intentá de nuevo.")
+            return
+
+        self.ui.pushButton_5.setEnabled(False)
+        if self._texto_btn_voz:
+            self.ui.pushButton_5.setText("Procesando...")
+        self.ui.label_9.setText("Procesando audio...")
+
+        self._hilo_voz = QThread(self)
+        self._worker_voz = TranscripcionWorker(
+            audio=audio,
+            modelo=self._modelo_whisper,
+            tamanio_modelo="base",  # Probá "small" si querés más precisión
+            usar_vad=True,          # Pasalo a False si recorta frases muy cortas
+        )
+        self._worker_voz.moveToThread(self._hilo_voz)
+
+        self._hilo_voz.started.connect(self._worker_voz.ejecutar)
+        self._worker_voz.estado.connect(self._on_estado_voz)
+        self._worker_voz.modelo_listo.connect(self._guardar_modelo_voz)
+        self._worker_voz.terminado.connect(self._on_voz_terminada)
+        self._worker_voz.error.connect(self._on_error_voz)
+
+        self._worker_voz.finalizado.connect(self._hilo_voz.quit)
+        self._worker_voz.finalizado.connect(self._worker_voz.deleteLater)
+        self._hilo_voz.finished.connect(self._hilo_voz.deleteLater)
+        self._hilo_voz.finished.connect(self._limpiar_hilo_voz)
+
+        self._hilo_voz.start()
+
+    def _on_estado_voz(self, mensaje):
+        self.ui.label_9.setText(mensaje)
+        self.log(mensaje)
+
+    def _guardar_modelo_voz(self, modelo):
+        self._modelo_whisper = modelo
+
+    def _on_voz_terminada(self, texto_crudo, texto_norm):
+        if not texto_norm:
+            self.ui.label_9.setText("Sin voz detectada")
+            self.log("No se detectó voz clara.")
+            return
+
+        self.log(f"Oído: {texto_crudo}")
+        self.log(f"Normalizado: {texto_norm}")
+        self.ui.plainTextEdit.appendPlainText(texto_norm)
+        self.ui.label_9.setText("Transcripción agregada")
+
+    def _on_error_voz(self, mensaje):
+        self.ui.label_9.setText("Error de transcripción")
+        self.log(f"ERROR DE VOZ: {mensaje}")
+
+    def _limpiar_hilo_voz(self):
+        self._hilo_voz = None
+        self._worker_voz = None
+        self.ui.pushButton_5.setEnabled(True)
+        if self._texto_btn_voz:
+            self.ui.pushButton_5.setText(self._texto_btn_voz)
+        self.ui.pushButton_5.setToolTip(self._tooltip_btn_voz)
+
+    # ==========================================
+    # CIERRE SEGURO
+    # ==========================================
+
+    def closeEvent(self, event):
+        self._grabando = False
+
+        if self._stream is not None:
+            try:
+                self._stream.stop()
+                self._stream.close()
+            except Exception:
+                pass
+            self._stream = None
+
+        if self._hilo_voz is not None and self._hilo_voz.isRunning():
+            self._hilo_voz.quit()
+            self._hilo_voz.wait(3000)
+
+        event.accept()
 
 # ==========================================
 # INICIO DE LA APLICACION
