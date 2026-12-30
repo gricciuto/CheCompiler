@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 )
 
 from ui.checompiler import Ui_MainWindow
+from ui.recursosUI import cargar_estilos,cargar_fuentes
 
 from CheLexer import CheLexer
 from CheParser import CheParser
@@ -237,16 +238,8 @@ if __name__ == "__main__":
 
     app = QApplication(sys.argv)
 
-    # Cargar CSS
-    ruta_css = BASE_DIR / "ui" / "checss.css"
-
-    try:
-        with open(ruta_css, "r", encoding="utf-8") as archivo:
-            app.setStyleSheet(archivo.read())
-
-    except FileNotFoundError:
-        print(f"No se encontró el archivo CSS: {ruta_css}")
-
+    cargar_fuentes()
+    app.setStyleSheet(cargar_estilos())
     # Mostrar ventana
     ventana = MainWindow()
     ventana.show()

@@ -1,6 +1,5 @@
 
 /* ===== ESTILO GENERAL ===== */
-
 QWidget {
     background-color: #18181b;
     color: #f1eeee;
@@ -60,7 +59,8 @@ QLabel {
 /* Marca */
 QLabel#label {
     color: #f4eeee;
-    font-size: 19px;
+    font-size: 40px;
+    font-family: "Wildfront";
     font-weight: bold;
 }
 
